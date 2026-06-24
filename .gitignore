@@ -1,0 +1,9 @@
+# The upstream Ladybird clone lives here and has its own git repo.
+/src/
+
+# Nix GC roots created by the build (pin runtime deps against garbage collection).
+/.gcroots/
+
+# Build/run logs and retired scripts.
+*.log
+*.bak
