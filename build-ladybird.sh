@@ -95,9 +95,16 @@ echo "==> ACLOCAL_PATH=\$ACLOCAL_PATH"
 # (force-linked by the g++ driver, but provided outside NIX_LDFLAGS). NOTE: do not add
 # *all* NIX_LDFLAGS -L dirs -- that shadows libs vcpkg itself needs (e.g. libcurl) and
 # breaks "vcpkg install" before it even starts.
-for dir in \$(ls -d /nix/store/*-gcc-[0-9]*[0-9]-lib/lib 2>/dev/null | sort -r | head -2); do
+# Pick the newest gcc-lib by *version*, not by store path: the nix hash precedes the
+# version in the path, so a plain \`sort -r\` orders by hash and can pick an old gcc
+# (e.g. 13.3.0) whose libstdc++ then shadows the newer one on LD_LIBRARY_PATH -- cmake
+# itself then dies with "version \`CXXABI_1.3.15' not found" before the build starts.
+# Sort on an extracted version field instead so we always prepend the newest libstdc++.
+for dir in \$(ls -d /nix/store/*-gcc-[0-9]*[0-9]-lib/lib 2>/dev/null \
+        | sed 's|.*-gcc-\([0-9.]*\)-lib/lib\$|\1 &|' | sort -V -r | head -2 | cut -d' ' -f2); do
     export LD_LIBRARY_PATH="\$dir\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
 done
+echo "==> gcc-lib (newest by version): \$(echo \$LD_LIBRARY_PATH | cut -d: -f1)"
 _forced_libs=\$(printf '%s\n' \$NIX_LDFLAGS | sed -n 's/^-l//p')
 _ld_dirs=\$(printf '%s\n' \$NIX_LDFLAGS | sed -n 's/^-L//p')
 for _lib in \$_forced_libs; do
