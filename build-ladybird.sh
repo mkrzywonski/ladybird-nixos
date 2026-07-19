@@ -132,6 +132,26 @@ if [ -n "\$_ncurses_h" ]; then
     echo "==> ncurses headers at \$_ncurses_inc; set CFLAGS"
 fi
 
+# Force Ladybird's pinned ffmpeg (vcpkg 7.1.1) instead of the devshell's ffmpeg 8.1.
+# The nix-environments devshell exposes ffmpeg 8.1 via pkg-config, so CMake's
+# pkg_check_modules(libavcodec) would otherwise link 8.1 instead of vcpkg's pinned 7.1.1
+# (vcpkg.json: "ffmpeg" "7.1.1#5"). Under ffmpeg 8.x the vp9 decoder reports a color
+# primaries value LibMedia's CICP enum rejects -> "Illegal color primaries" in
+# FFmpegVideoDecoder.cpp -> every <video> (incl. YouTube) decodes audio but renders no
+# frames. Drop the nix ffmpeg pkgconfig dir from the search path and prepend vcpkg's, so
+# libav{codec,format,util}/libswresample all resolve to 7.1.1 -- matching the WSL build.
+# (vcpkg installs ffmpeg into vcpkg_installed during cmake configure, before
+# pkg_check_modules runs, so this dir is populated by the time it's searched.)
+VCPKG_PKGCONFIG="$LADYBIRD_DIR/Build/release/vcpkg_installed/x64-linux-dynamic/lib/pkgconfig"
+_filtered=""
+IFS=':' read -ra _pcdirs <<< "\$PKG_CONFIG_PATH"
+for _d in "\${_pcdirs[@]}"; do
+    case "\$_d" in *ffmpeg-[0-9]*) continue;; esac
+    _filtered="\${_filtered:+\$_filtered:}\$_d"
+done
+export PKG_CONFIG_PATH="\$VCPKG_PKGCONFIG:\$_filtered"
+echo "==> Pinned ffmpeg to vcpkg 7.1.1 (dropped nix ffmpeg-8 from PKG_CONFIG_PATH)"
+
 echo "==> Running Meta/ladybird.py build ..."
 ./Meta/ladybird.py build
 
