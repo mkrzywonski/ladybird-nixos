@@ -100,11 +100,16 @@ echo "==> ACLOCAL_PATH=\$ACLOCAL_PATH"
 # (e.g. 13.3.0) whose libstdc++ then shadows the newer one on LD_LIBRARY_PATH -- cmake
 # itself then dies with "version \`CXXABI_1.3.15' not found" before the build starts.
 # Sort on an extracted version field instead so we always prepend the newest libstdc++.
-for dir in \$(ls -d /nix/store/*-gcc-[0-9]*[0-9]-lib/lib 2>/dev/null \
-        | sed 's|.*-gcc-\([0-9.]*\)-lib/lib\$|\1 &|' | sort -V -r | head -2 | cut -d' ' -f2); do
+_gcc_libs=\$(ls -d /nix/store/*-gcc-[0-9]*[0-9]-lib/lib 2>/dev/null \
+    | sed 's|.*-gcc-\([0-9.]*\)-lib/lib\$|\1 &|' | sort -V -r | cut -d' ' -f2)
+# Single source of truth for "which gcc runtime": the libatomic symlink below reuses this,
+# so libatomic and libstdc++ can never come from different gcc versions.
+GCC_LIB_NEWEST=\$(printf '%s\n' "\$_gcc_libs" | head -1)
+# tac so that after each prepend the NEWEST ends up first on the path, not second.
+for dir in \$(printf '%s\n' "\$_gcc_libs" | head -2 | tac); do
     export LD_LIBRARY_PATH="\$dir\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
 done
-echo "==> gcc-lib (newest by version): \$(echo \$LD_LIBRARY_PATH | cut -d: -f1)"
+echo "==> gcc-lib (newest by version): \$GCC_LIB_NEWEST"
 _forced_libs=\$(printf '%s\n' \$NIX_LDFLAGS | sed -n 's/^-l//p')
 _ld_dirs=\$(printf '%s\n' \$NIX_LDFLAGS | sed -n 's/^-L//p')
 for _lib in \$_forced_libs; do
@@ -209,8 +214,14 @@ fi
 echo "==> Symlinking libatomic.so.1 into lib64/..."
 # Some lagom shared libs (e.g. those using __atomic builtins) depend on libatomic at
 # runtime. It ships with gcc-lib in the nix store, not in a standard system path.
-LIBATOMIC=\$(find /nix/store -maxdepth 4 -name "libatomic.so.1" 2>/dev/null \
-    | grep -v appimage | grep -v usr-target | sort -r | head -1)
+# Take it from the SAME gcc-lib chosen for LD_LIBRARY_PATH above: a bare
+# \`find | sort -r | head -1\` sorts by nix hash (the hash precedes the version in the
+# path) and so picks a gcc at random -- pointing this symlink at an old gcc whose
+# libstdc++ lacks the newer CXXABI, which then shadows the correct one and breaks
+# Qt6/icu at startup for anything invoking the binary without the launcher.
+LIBATOMIC="\$GCC_LIB_NEWEST/libatomic.so.1"
+[ -e "\$LIBATOMIC" ] || LIBATOMIC=\$(find /nix/store -maxdepth 4 -name "libatomic.so.1" 2>/dev/null \
+    | sed -n 's|.*-gcc-\([0-9.]*\)-lib/.*|\1 &|p' | sort -V -r | head -1 | cut -d' ' -f2)
 if [ -n "\$LIBATOMIC" ]; then
     ln -sf "\$LIBATOMIC" "\$LIBDIR/libatomic.so.1"
     echo "    \$LIBDIR/libatomic.so.1 -> \$LIBATOMIC"
