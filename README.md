@@ -11,7 +11,35 @@ render. These scripts encode the fixes, each one commented with *why* it's there
 
 Everything is idempotent. Re-run any script at any time.
 
-## Requirements
+## Prebuilt alpha (recommended)
+
+Since the November 2026 alpha, upstream publishes official AppImages. `update-ladybird.sh`
+installs the newest one, so you don't need to build anything:
+
+```sh
+./update-ladybird.sh          # install, or update to the newest release
+./update-ladybird.sh --force  # download again even if already current
+```
+
+It reads `https://download.ladybird.org/releases.json`, downloads the newest AppImage for
+this CPU into `~/.local/share/ladybird/appimages/`, checks its sha256, and points
+`~/.local/share/ladybird/ladybird.AppImage` at it. It keeps the previous image so you can
+roll back by hand, and deletes any older ones. It also writes the same launcher, desktop
+entry and icon that `install-launcher.sh` writes, but they run the AppImage through
+`appimage-run`. That needs `programs.appimage.enable = true` in the NixOS config. This
+setup needs no `LD_LIBRARY_PATH` or `--disable-sandbox`, and its ffmpeg is bundled.
+AppImages don't update themselves, so re-run the script to update.
+
+It also installs `~/.local/bin/ladybird-driver`, which runs the AppImage's WebDriver
+server (e.g. `ladybird-driver --port 5080 --profile ai`). That is what
+[ladybird-mcp](https://github.com/mkrzywonski/ladybird-mcp) uses to give AI agents a
+browser window you share with them.
+
+`build-ladybird.sh` / `install-launcher.sh` below still work for building from source,
+for example to test an unreleased commit. Running either one replaces the AppImage
+launcher with the source-build launcher. Run `update-ladybird.sh` to switch back.
+
+## Requirements (building from source)
 
 - NixOS (or Nix with flakes enabled)
 - The [`nix-environments`](https://github.com/nix-community/nix-environments) `ladybird`
@@ -26,6 +54,7 @@ tooling, never upstream's tree.
 
 ```
 ladybird/
+├── update-ladybird.sh      install/update the official prebuilt AppImage
 ├── build-ladybird.sh       build (or rebuild) from the latest upstream commit
 ├── install-launcher.sh     desktop integration: launcher, .desktop entry, icon, GC roots
 ├── ladybird-lastcrash.sh   one-shot crash report for the most recent crash
